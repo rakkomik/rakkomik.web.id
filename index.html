@@ -521,6 +521,23 @@ window.RK = {
   };
   window.readFile = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(f); });
 
+  // ubah tiap halaman PDF jadi gambar (maks. 30 halaman per komik)
+  const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/legacy/build/';
+  async function pdfPages(file, room) {
+    const lib = await import(PDFJS + 'pdf.min.mjs');
+    lib.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.mjs';
+    const task = lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }), doc = await task.promise, out = [];
+    for (let n = 1; n <= Math.min(doc.numPages, room); n++) {
+      const page = await doc.getPage(n), v = page.getViewport({ scale: 1 });
+      const view = page.getViewport({ scale: 1100 / Math.max(v.width, v.height) });
+      const c = document.createElement('canvas'); c.width = view.width; c.height = view.height;
+      await page.render({ canvas: c, canvasContext: c.getContext('2d'), viewport: view }).promise;
+      out.push(await shrink(c.toDataURL('image/jpeg', .9)));
+    }
+    await task.destroy();
+    return out;
+  }
+
   let mode = 'draw', pages = [blank()], cur = 0, uploads = [], info = { title: '', desc: '' }, owner = null;
   let tool = 'brush', color = '#0e2a1b', size = 7, undo = [], redo = [];
   const tools = [['brush', 'paintbrush', 'Brush'], ['eraser', 'eraser', 'Eraser'], ['line', 'slash', 'Line'], ['rect', 'square', 'Panel'], ['oval', 'circle', 'Oval'], ['balloon', 'comment', 'Speech bubble'], ['text', 'font', 'Text'], ['kiko', 'dragon', 'Kiko'], ['boom', 'burst', 'Boom']];
@@ -534,7 +551,7 @@ window.RK = {
     }
     const save = () => kv.put('draft:' + owner, { pages, info }).catch(() => {});
     view.innerHTML = `
-      <div class="tabs"><button class="btn ${mode === 'draw' ? 'on' : ''}" data-m="draw">${t('draw')}</button><button class="btn ${mode === 'up' ? 'on' : ''}" data-m="up">${t('upload')}</button></div>
+      <div class="tabs"><button class="btn ${mode === 'draw' ? 'on' : ''}" data-m="draw">${t('draw')}</button><button class="btn ${mode === 'up' ? 'on' : ''}" data-m="up">${t('upload')} / PDF</button></div>
       <div class="studio">
         ${mode === 'draw' ? `<div class="tools">
           <div class="row">${tools.map(x => btn(...x)).join('')}</div>
@@ -544,7 +561,7 @@ window.RK = {
           <div class="thumbs" id="pg"></div>
           <button class="btn small" data-a="add">${t('addpage')}</button><button class="btn small" data-a="del">${t('delpage')}</button>
         </div><canvas id="page" width="${W}" height="${H}"></canvas>`
-        : `<div class="panel"><input type="file" id="files" accept="image/*" multiple><div class="thumbs" id="up"></div></div>`}
+        : `<div class="panel"><input type="file" id="files" accept="image/*,application/pdf,.pdf" multiple><div class="thumbs" id="up"></div></div>`}
         <div class="panel" style="width:260px">
           <input type="text" id="title" maxlength="80" placeholder="${t('title')}" aria-label="${t('title')}">
           <textarea id="desc" rows="3" maxlength="300" placeholder="${t('desc')}" aria-label="${t('desc')}"></textarea>
@@ -578,7 +595,14 @@ window.RK = {
           show();
         });
       };
-      $('#files').onchange = async e => { for (const f of e.target.files) { try { uploads.push(await shrink(await readFile(f))); } catch { toast(t('fail')); } } e.target.value = ''; show(); };
+      $('#files').onchange = async e => { for (const f of e.target.files) {
+          try {
+            if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) uploads.push(...await pdfPages(f, Math.max(0, 30 - uploads.length)));
+            else if (uploads.length < 30) uploads.push(await shrink(await readFile(f)));
+          } catch (err) { console.error(err); toast(t('fail')); }
+        }
+        e.target.value = ''; if (view.querySelector('#up')) show();
+      };
       return show();
     }
 
