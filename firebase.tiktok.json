@@ -1,0 +1,12 @@
+{
+  "firestore": { "rules": "firestore.rules" },
+  "functions": { "source": "functions" },
+  "hosting": {
+    "public": ".",
+    "ignore": ["firebase*.json", "firestore.rules", "functions/**", "BACA-SAYA.md", "**/.*", "**/node_modules/**"],
+    "rewrites": [
+      { "source": "/auth/tiktok/start", "function": "tiktokStart" },
+      { "source": "/auth/tiktok/callback", "function": "tiktokCallback" }
+    ]
+  }
+}

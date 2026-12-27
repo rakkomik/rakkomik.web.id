@@ -1,0 +1,51 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function me(uid) { return request.auth != null && request.auth.uid == uid; }
+
+    match /users/{uid} {
+      allow read: if true;
+      allow create, update: if me(uid)
+        && request.resource.data.keys().hasOnly(['name','handle','bio','photo'])
+        && request.resource.data.name is string && request.resource.data.name.size() <= 50
+        && request.resource.data.bio.size() <= 160
+        && request.resource.data.photo.size() < 400000
+        && request.resource.data.handle.matches('^[a-z0-9._]{3,30}$')
+        && getAfter(/databases/$(db)/documents/handles/$(request.resource.data.handle)).data.uid == uid;
+
+      match /followers/{fan} {
+        allow read: if true;
+        allow create, delete: if me(fan) && fan != uid;
+      }
+      match /following/{target} {
+        allow read: if true;
+        allow create, delete: if me(uid);
+      }
+    }
+    match /handles/{handle} {
+      allow read: if true;
+      allow create: if request.auth != null && handle != 'rakkomik.id'
+        && request.resource.data.uid == request.auth.uid;
+      allow delete: if me(resource.data.uid);
+    }
+    // Centang emas & logo komputer: hanya bisa diisi pemilik lewat Firebase Console
+    match /badges/{uid} {
+      allow read: if true;
+      allow write: if false;
+    }
+    match /comics/{id} {
+      allow read: if true;
+      allow create: if request.auth != null
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.title is string && request.resource.data.title.size() <= 80
+        && request.resource.data.desc.size() <= 300
+        && request.resource.data.createdAt is int;
+      allow delete: if me(resource.data.uid);
+
+      match /pages/{n} {
+        allow read: if true;
+        allow create, delete: if me(get(/databases/$(db)/documents/comics/$(id)).data.uid);
+      }
+    }
+  }
+}
